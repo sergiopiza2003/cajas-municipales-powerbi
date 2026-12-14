@@ -1,0 +1,52 @@
+table FactIndicadores
+	lineageTag: 7c4cee44-64a9-49a9-8b36-75e910751664
+
+	column Fecha
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: e6aa6c21-062f-4e21-9e29-18fbda8e00cd
+		summarizeBy: none
+		sourceColumn: Fecha
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Caja
+		dataType: string
+		lineageTag: b9e614dc-7567-4ad0-b88d-739930ee8745
+		summarizeBy: none
+		sourceColumn: Caja
+
+		annotation SummarizationSetBy = Automatic
+
+	column Indicador
+		dataType: string
+		lineageTag: f8f1ee47-1f25-44a3-bf5d-498c4d3825ad
+		summarizeBy: none
+		sourceColumn: Indicador
+
+		annotation SummarizationSetBy = Automatic
+
+	column Valor
+		dataType: double
+		lineageTag: 39a8a483-6a9a-44f8-b5d6-59c959ed5e80
+		summarizeBy: none
+		sourceColumn: Valor
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition FactIndicadores = m
+		mode: import
+		source =
+				let
+				  Origen = FactIndicadores_Staging,
+				  #"Filas filtradas" = Table.SelectRows(Origen, each not Text.StartsWith([Caja], "Total")),
+				  #"Columnas quitadas" = Table.RemoveColumns(#"Filas filtradas", {"Grupo", "Archivo"})
+				in
+				  #"Columnas quitadas"
+
+	annotation PBI_ResultType = Table
+

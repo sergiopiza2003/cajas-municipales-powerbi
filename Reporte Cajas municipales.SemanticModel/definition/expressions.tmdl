@@ -1,0 +1,230 @@
+/// Carpeta con los archivos originales de la SBS (C-1301-[mes][año].XLS). Terminar en \.
+expression RutaDatos = "C:\Datos_SBS\" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 8dccedf4-d2ca-40f8-ac91-414ae93200e2
+
+	annotation PBI_ResultType = Text
+
+/// Limpia UN archivo C-1301 (Indicadores Financieros de Cajas Municipales, SBS). Ubica la fila de cajas por contenido, valida la fecha de corte contra el nombre del archivo, procesa los dos bloques por separado, asigna el Grupo, elimina secciones/vacios/notas, convierte el texto peruano a numero ("-" = sin dato) y normaliza nombres de cajas e indicadores. Devuelve una tabla larga.
+expression fxLimpiarArchivo =
+		(Contenido as binary, NombreArchivo as text) as table =>
+		let
+		    // 1. Abrir el libro y tomar la hoja de indicadores (su nombre empieza con "Indic")
+		    Libro = Excel.Workbook(Contenido, null, true),
+		    Hoja = Table.SelectRows(Libro, each Text.StartsWith([Name], "Indic")){0}[Data],
+		    Columnas = Table.SelectColumns(Hoja, List.Transform({1..17}, each "Column" & Text.From(_)), MissingField.UseNull),
+		    ConFila = Table.AddIndexColumn(Columnas, "Fila", 1, 1, Int64.Type),
+		
+		    // 2. Tablas de traduccion de meses
+		    Meses = [enero=1, febrero=2, marzo=3, abril=4, mayo=5, junio=6, julio=7, agosto=8, setiembre=9, septiembre=9, octubre=10, noviembre=11, diciembre=12],
+		    Codigos = [en=1, fe=2, ma=3, ab=4, my=5, jn=6, jl=7, ag=8, se=9, oc=10, no=11, di=12],
+		
+		    // 3. Fila de nombres de cajas: la primera que contiene "CMAC" (por contenido, no por posicion)
+		    FilaCajas = Table.SelectRows(ConFila, each List.AnyTrue(List.Transform(Record.FieldValues(_), (v) => v is text and Text.Contains(v, "CMAC")))){0}[Fila],
+		
+		    // 4. Fecha de corte: la celda que empieza con "Al " (ej. "Al 31 de octubre de 2026")
+		    FechaTexto = List.First(List.Select(ConFila[Column1], each _ <> null and Text.StartsWith(Text.Trim(Text.From(_)), "Al "))),
+		    Partes = Text.Split(Text.Lower(Text.Middle(Text.Trim(FechaTexto), 3)), " de "),
+		    FechaCorte = #date(Number.From(Partes{2}), Record.Field(Meses, Text.Trim(Partes{1})), Number.From(Partes{0})),
+		
+		    // 5. Doble control: la fecha debe coincidir con el nombre del archivo (C-1301-oc2026.XLS); si no, error visible
+		    Codigo = Text.Lower(Text.Middle(NombreArchivo, 7, 2)),
+		    Anio = Number.From(Text.Middle(NombreArchivo, 9, 4)),
+		    FechaNombre = Date.EndOfMonth(#date(Anio, Record.Field(Codigos, Codigo), 1)),
+		    FechaValidada = if FechaCorte = FechaNombre then FechaCorte
+		        else error Error.Record("FechaNoCoincide", "La fecha dentro de " & NombreArchivo & " no coincide con su nombre", FechaTexto),
+		
+		    // 6. Encabezado (nombres de cajas) y cuerpo (todo lo que esta debajo)
+		    Encabezado = Table.SelectRows(ConFila, each [Fila] = FilaCajas){0},
+		    Cuerpo = Table.SelectRows(ConFila, each [Fila] > FilaCajas),
+		
+		    // 7. Los dos bloques lado a lado: columna del indicador + columnas de cajas
+		    Bloques = {
+		        [Nombre = "Izquierdo", ColIndicador = "Column1",  ColCajas = {2..8}],
+		        [Nombre = "Derecho",   ColIndicador = "Column10", ColCajas = {11..17}]
+		    },
+		
+		    // 8. Procesar UN bloque por separado
+		    ProcesarBloque = (b as record) as table =>
+		        let
+		            NombresCol = List.Transform(b[ColCajas], each "Column" & Text.From(_)),
+		            Etiquetas = List.Transform(NombresCol, (c) => let h = Record.Field(Encabezado, c) in if h = null then "SIN_NOMBRE_" & c else Text.From(h)),
+		            Pares = List.Zip({NombresCol, Etiquetas}),
+		            // Se descarta una columna solo si no tiene nombre de caja Y no tiene ningun valor (ej. Sullana en 2026)
+		            ParesUtiles = List.Select(Pares, (p) => not (Text.StartsWith(p{1}, "SIN_NOMBRE_") and List.NonNullCount(Table.Column(Cuerpo, p{0})) = 0)),
+		            ColsCaja = List.Transform(ParesUtiles, each _{1}),
+		            Seleccion = Table.SelectColumns(Cuerpo, {"Fila", b[ColIndicador]} & List.Transform(ParesUtiles, each _{0})),
+		            Renombrada = Table.RenameColumns(Seleccion, {{b[ColIndicador], "Indicador"}} & ParesUtiles),
+		            IndicadorTexto = Table.TransformColumns(Renombrada, {{"Indicador", each if _ = null then null else Text.Trim(Text.From(_)), type text}}),
+		
+		            // 8a. Una fila "tiene valor" si al menos una caja de este bloque trae algo ("-" cuenta: es un "sin dato" explicito de la SBS)
+		            ConTieneValor = Table.AddColumn(IndicadorTexto, "TieneValor", each List.NonNullCount(List.Transform(Record.ToList(Record.SelectFields(_, ColsCaja)), (v) => if v is text and Text.Trim(v) = "" then null else v)) > 0, type logical),
+		
+		            // 8b. Fila de seccion: texto en MAYUSCULAS y ninguna caja con valor (ej. "SOLVENCIA", "CALIDAD DE ACTIVOS *")
+		            ConGrupo = Table.AddColumn(ConTieneValor, "Grupo", each
+		                if [Indicador] <> null and [Indicador] <> "" and not [TieneValor] and Text.Upper([Indicador]) = [Indicador]
+		                then Text.Trim(Text.Remove([Indicador], {"*"})) else null, type text),
+		            GrupoRelleno = Table.FillDown(ConGrupo, {"Grupo"}),
+		
+		            // 8c. Quedan solo indicadores reales: con nombre, con al menos un valor y dentro de una seccion
+		            //     (salen secciones, filas vacias, notas al pie y la fila duplicada sin valores de oc2026)
+		            SoloIndicadores = Table.SelectRows(GrupoRelleno, each [TieneValor] and [Indicador] <> null and [Indicador] <> "" and [Grupo] <> null),
+		            SinAuxiliar = Table.RemoveColumns(SoloIndicadores, {"TieneValor"}),
+		
+		            // 8d. Formato largo: una fila por caja. Las celdas vacias no generan fila (ej. Sullana desde junio 2024)
+		            Largo = Table.UnpivotOtherColumns(SinAuxiliar, {"Fila", "Grupo", "Indicador"}, "Caja", "ValorTexto"),
+		            ValorComoTexto = Table.TransformColumns(Largo, {{"ValorTexto", each Text.From(_), type text}}),
+		            ConBloque = Table.AddColumn(ValorComoTexto, "Bloque", each b[Nombre], type text)
+		        in
+		            ConBloque,
+		
+		    // 9. Apilar ambos bloques y agregar fecha y archivo
+		    Unidos = Table.Combine(List.Transform(Bloques, ProcesarBloque)),
+		    ConFecha = Table.AddColumn(Unidos, "FechaCorte", each FechaValidada, type date),
+		    ConArchivo = Table.AddColumn(ConFecha, "Archivo", each NombreArchivo, type text),
+		
+		    // 10. Texto peruano -> numero. Devuelve [Valor, Error]:
+		    //     "-" o vacio = sin dato (Valor null, sin error). Si algo no se puede leer: Valor null y Error = texto original (visible)
+		    ConvertirValor = (t as nullable text) as record =>
+		        let
+		            s = if t = null then "" else Text.Trim(Text.Replace(t, "#(00A0)", " ")),
+		            EsSinDato = s = "" or s = "-",
+		            EsNegativo = Text.StartsWith(s, "(") and Text.EndsWith(s, ")"),
+		            Limpio = Text.Replace(Text.Remove(s, {"(", ")", " "}), ",", "."),
+		            Intento = try Number.FromText(Limpio, "en-US"),
+		            Numero = if Intento[HasError] then null else (if EsNegativo then -Intento[Value] else Intento[Value])
+		        in
+		            if EsSinDato then [Valor = null, Error = null]
+		            else if Intento[HasError] then [Valor = null, Error = t]
+		            else [Valor = Numero, Error = null],
+		    ConConversion = Table.AddColumn(ConArchivo, "Conv", each ConvertirValor([ValorTexto])),
+		    ConValor = Table.AddColumn(ConConversion, "Valor", each [Conv][Valor], type number),
+		    ConError = Table.AddColumn(ConValor, "ErrorConversion", each [Conv][Error], type text),
+		
+		    // 11. Normalizacion de nombres
+		    //     Espacios: saltos de linea, tabs y espacios duros -> espacio; espacios multiples -> uno solo
+		    UnificarEspacios = (t as text) as text =>
+		        Text.Combine(List.Select(Text.Split(Text.Replace(Text.Replace(Text.Replace(Text.Replace(t, "#(cr)", " "), "#(lf)", " "), "#(tab)", " "), "#(00A0)", " "), " "), each _ <> ""), " "),
+		
+		    //     Cajas: quitar marcas de nota ("1/", "2/"...), unificar espacios y dejar los totales en formato uniforme
+		    NormalizarCaja = (t as text) as text =>
+		        let
+		            SinNota = List.Accumulate({"1/", "2/", "3/", "4/", "5/"}, t, (acc, m) => Text.Replace(acc, m, " ")),
+		            Base = UnificarEspacios(SinNota),
+		            Totales = [#"TOTAL CMAC" = "Total CMAC", #"TOTAL CM" = "Total CM"]
+		        in
+		            Record.FieldOrDefault(Totales, Text.Upper(Base), Base),
+		
+		    //     Indicadores: quitar asteriscos, quitar la fecha "(al dd/mm/aaaa)", unificar espacios y parentesis
+		    QuitarFechaAl = (t as text) as text =>
+		        let
+		            Inicio = Text.PositionOf(Text.Lower(t), "(al "),
+		            Cierre = if Inicio < 0 then -1 else List.First(List.Select(Text.PositionOfAny(t, {")"}, Occurrence.All), each _ > Inicio), -1)
+		        in
+		            if Inicio < 0 or Cierre < 0 then t else Text.RemoveRange(t, Inicio, Cierre - Inicio + 1),
+		    NormalizarIndicador = (t as text) as text =>
+		        let
+		            SinAsteriscos = Text.Remove(t, {"*"}),
+		            SinFecha = QuitarFechaAl(SinAsteriscos),
+		            Base = UnificarEspacios(SinFecha)
+		        in
+		            Text.Replace(Text.Replace(Base, "( ", "("), " )", ")"),
+		
+		    ConNombres = Table.AddColumn(
+		        Table.AddColumn(
+		            Table.RenameColumns(ConError, {{"Caja", "CajaOriginal"}, {"Indicador", "IndicadorOriginal"}}),
+		            "Caja", each NormalizarCaja([CajaOriginal]), type text),
+		        "Indicador", each NormalizarIndicador([IndicadorOriginal]), type text),
+		
+		    Resultado = Table.TransformColumnTypes(
+		        Table.SelectColumns(ConNombres, {"Archivo", "FechaCorte", "Bloque", "Fila", "Grupo", "Indicador", "Caja", "Valor", "IndicadorOriginal", "CajaOriginal", "ValorTexto", "ErrorConversion"}),
+		        {{"Fila", Int64.Type}, {"Grupo", type text}})
+		in
+		    Resultado
+	lineageTag: 320d9382-c894-4c75-a5ba-c4dd6f021f6c
+
+expression AtributosCaja =
+		let
+		    Fuente = #table(
+		        type table [Caja = text, NombreCorto = text, Tipo = text, EsTotal = logical, Sede = text, Region = text, Estado = text, Orden = Int64.Type],
+		        {
+		            {"CMAC Arequipa",  "Arequipa",   "CMAC",  false, "Arequipa", "Arequipa",    "Activa",         1},
+		            {"CMAC Cusco",     "Cusco",      "CMAC",  false, "Cusco",    "Cusco",       "Activa",         2},
+		            {"CMAC Del Santa", "Del Santa",  "CMAC",  false, "Chimbote", "Áncash",      "Activa",         3},
+		            {"CMAC Huancayo",  "Huancayo",   "CMAC",  false, "Huancayo", "Junín",       "Activa",         4},
+		            {"CMAC Ica",       "Ica",        "CMAC",  false, "Ica",      "Ica",         "Activa",         5},
+		            {"CMAC Maynas",    "Maynas",     "CMAC",  false, "Iquitos",  "Loreto",      "Activa",         6},
+		            {"CMAC Paita",     "Paita",      "CMAC",  false, "Paita",    "Piura",       "Activa",         7},
+		            {"CMAC Piura",     "Piura",      "CMAC",  false, "Piura",    "Piura",       "Activa",         8},
+		            {"CMAC Sullana",   "Sullana",    "CMAC",  false, "Sullana",  "Piura",       "En liquidación", 9},
+		            {"CMAC Tacna",     "Tacna",      "CMAC",  false, "Tacna",    "Tacna",       "Activa",        10},
+		            {"CMAC Trujillo",  "Trujillo",   "CMAC",  false, "Trujillo", "La Libertad", "Activa",        11},
+		            {"Total CMAC",     "Total CMAC", "Total", true,  null,       null,          null,            12},
+		            {"CMCP Lima",      "Lima",       "CMCP",  false, "Lima",     "Lima",        "Activa",        13},
+		            {"Total CM",       "Total CM",   "Total", true,  null,       null,          null,            14}
+		        }
+		    )
+		in
+		    Fuente
+	lineageTag: 95352fc8-a193-4212-acac-546025c01f6d
+
+	annotation PBI_ResultType = Table
+
+expression AtributosIndicador =
+		let
+		    Fuente = #table(
+		        type table [Indicador = text, NombreCorto = text, GrupoNombre = text, OrdenGrupo = Int64.Type, Orden = Int64.Type, Unidad = text, MasAltoEsMejor = text, Sentido = Int64.Type, Nota = text],
+		        {
+		            {"Ratio de Capital Global", "Ratio de capital global", "Solvencia", 1, 1, "%", "Sí", 1, "Patrimonio efectivo / activos ponderados por riesgo. La SBS lo calcula con el patrimonio efectivo del mes anterior al corte."},
+		            {"Pasivo Total / Capital Social y Reservas (Nº de veces)", "Apalancamiento", "Solvencia", 1, 2, "veces", "No", -1, null},
+		            {"Créditos Atrasados (criterio SBS) / Créditos Directos", "Morosidad", "Calidad de activos", 2, 3, "%", "No", -1, null},
+		            {"Créditos Atrasados con más de 90 días de atraso / Créditos Directos", "Morosidad > 90 días", "Calidad de activos", 2, 4, "%", "No", -1, null},
+		            {"Créditos Atrasados MN (criterio SBS) / Créditos Directos MN", "Morosidad MN", "Calidad de activos", 2, 5, "%", "No", -1, null},
+		            {"Créditos Atrasados ME (criterio SBS) / Créditos Directos ME", "Morosidad ME", "Calidad de activos", 2, 6, "%", "No", -1, null},
+		            {"Provisiones / Créditos Atrasados (%)", "Cobertura de provisiones", "Calidad de activos", 2, 7, "%", "Sí", 1, null},
+		            {"Cartera de Alto Riesgo / Créditos Directos (%)", "Cartera de alto riesgo", "Calidad de activos", 2, 8, "%", "No", -1, null},
+		            {"Cartera Atrasada Ajustada", "Morosidad ajustada", "Calidad de activos", 2, 9, "%", "No", -1, "Publicado desde enero 2026. En CMAC Piura incluye la cartera del Bloque Patrimonial de CMAC Sullana en Liquidación."},
+		            {"Cartera de Alto Riesgo Ajustada", "Cartera de alto riesgo ajustada", "Calidad de activos", 2, 10, "%", "No", -1, "Publicado desde enero 2026. En CMAC Piura incluye la cartera del Bloque Patrimonial de CMAC Sullana en Liquidación."},
+		            {"Gastos de Administración Anualizados/ Créditos Directos e Indirectos Promedio (%)", "Gastos adm. / Créditos", "Eficiencia y gestión", 3, 11, "%", "No", -1, "Valor anualizado; promedio de los últimos 12 meses."},
+		            {"Gastos de Operación Anualizados / Margen Financiero Total Anualizado (%)", "Ratio de eficiencia", "Eficiencia y gestión", 3, 12, "%", "No", -1, "Valor anualizado."},
+		            {"Ingresos Financieros Anualizados / Activo Productivo Promedio (%)", "Rendimiento de activos", "Eficiencia y gestión", 3, 13, "%", "Sí", 1, "Valor anualizado; promedio de los últimos 12 meses."},
+		            {"Créditos Directos / Empleados (Miles S/)", "Créditos por empleado", "Eficiencia y gestión", 3, 14, "miles S/", "Sí", 1, null},
+		            {"Créditos Directos / Número de Oficinas (Miles S/)", "Créditos por oficina", "Eficiencia y gestión", 3, 15, "miles S/", "Sí", 1, null},
+		            {"Depósitos/ Créditos Directos (%)", "Depósitos / Créditos", "Eficiencia y gestión", 3, 16, "%", "Neutral", 0, "Depende de la estrategia de fondeo de cada caja."},
+		            {"Utilidad Neta Anualizada sobre Patrimonio Promedio (%)", "ROE", "Rentabilidad", 4, 17, "%", "Sí", 1, "Valor anualizado; patrimonio promedio de los últimos 12 meses."},
+		            {"Utilidad Neta Anualizada sobre Activo Promedio (%)", "ROA", "Rentabilidad", 4, 18, "%", "Sí", 1, "Valor anualizado; activo promedio de los últimos 12 meses."},
+		            {"Ratio de Liquidez en M.N. (%) (promedio del mes)", "Liquidez MN", "Liquidez", 5, 19, "%", "Sí", 1, null},
+		            {"Ratio de Liquidez en M.E. (%) (promedio del mes)", "Liquidez ME", "Liquidez", 5, 20, "%", "Sí", 1, null},
+		            {"Adeudos / Pasivo Total (%)", "Adeudos / Pasivo", "Liquidez", 5, 21, "%", "No", -1, null},
+		            {"Posición Global en M.E. / Patrimonio Efectivo (%)", "Posición en ME", "Posición en moneda extranjera", 6, 22, "%", "Neutral", 0, "Lo sano es estar cerca de cero. Usa el patrimonio efectivo del mes anterior."}
+		        }
+		    )
+		in
+		    Fuente
+	lineageTag: fd7879cd-cab9-43a7-9c99-67ce70566385
+
+	annotation PBI_ResultType = Table
+
+/// Indicadores financieros mensuales de las Cajas Municipales (SBS, reporte C-1301), consolidados desde todos los archivos de la carpeta RutaDatos con fxLimpiarArchivo. Una fila por Fecha + Caja + Indicador. Valor tal como lo publica la SBS (30.07 = 30.07%). Valor en blanco = la SBS reporto "-" (sin dato). Los meses no publicados no tienen filas.
+expression FactIndicadores_Staging =
+		let
+		    // Todos los archivos C-1301 de la carpeta (el proximo mes basta con copiar el archivo nuevo y actualizar)
+		    Archivos = Folder.Files(RutaDatos),
+		    SoloSBS = Table.SelectRows(Archivos, each Text.Lower([Extension]) = ".xls" and Text.StartsWith(Text.Upper([Name]), "C-1301-")),
+		    Limpios = Table.Combine(List.Transform(Table.ToRecords(SoloSBS), each fxLimpiarArchivo([Content], [Name]))),
+		
+		    // Si algun valor no se pudo convertir a numero, la carga se detiene con un error visible (no se oculta)
+		    ConErrores = Table.SelectRows(Limpios, each [ErrorConversion] <> null),
+		    Validado = if Table.RowCount(ConErrores) > 0
+		        then error Error.Record("ValorNoConvertible", "Hay valores que no se pudieron convertir a numero", ConErrores)
+		        else Limpios,
+		
+		    Final = Table.RenameColumns(
+		        Table.SelectColumns(Validado, {"FechaCorte", "Caja", "Grupo", "Indicador", "Valor", "Archivo"}),
+		        {{"FechaCorte", "Fecha"}}),
+		    Tipos = Table.TransformColumnTypes(Final, {{"Fecha", type date}, {"Caja", type text}, {"Grupo", type text}, {"Indicador", type text}, {"Valor", type number}, {"Archivo", type text}})
+		in
+		    Tipos
+	lineageTag: fcf81c7a-dddd-4d1a-b00b-d581a55bea70
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,24 @@
+model Model
+	culture: es-ES
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: es-ES
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode","MCP-PBIModeling"]
+
+annotation PBI_QueryOrder = ["FactIndicadores_Staging","RutaDatos","fxLimpiarArchivo","DimCaja","AtributosCaja","FactSistema","DimIndicador","AtributosIndicador","DimFecha","FactIndicadores","_Medidas"]
+
+ref table DimCaja
+ref table FactSistema
+ref table DimIndicador
+ref table DimFecha
+ref table FactIndicadores
+ref table _Medidas
+
+ref cultureInfo es-ES
+

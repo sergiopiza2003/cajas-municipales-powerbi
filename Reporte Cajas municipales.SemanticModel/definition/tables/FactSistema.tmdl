@@ -1,0 +1,53 @@
+table FactSistema
+	lineageTag: 092bf997-1b37-4886-ac83-0933f9cb9eb0
+
+	column Fecha
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 80a20f2d-0d5b-4931-a5cd-7e75525eed86
+		summarizeBy: none
+		sourceColumn: Fecha
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Segmento
+		dataType: string
+		lineageTag: f420fa7f-4418-4d6d-85c8-650659f75880
+		summarizeBy: none
+		sourceColumn: Segmento
+
+		annotation SummarizationSetBy = Automatic
+
+	column Indicador
+		dataType: string
+		lineageTag: c453f278-6f1f-4878-a24c-b623a5317aff
+		summarizeBy: none
+		sourceColumn: Indicador
+
+		annotation SummarizationSetBy = Automatic
+
+	column Valor
+		dataType: double
+		lineageTag: 0f4e0a3f-61f2-4d8e-b787-c8630bc96ba5
+		summarizeBy: none
+		sourceColumn: Valor
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition FactSistema = m
+		mode: import
+		source =
+				let
+				  Origen = FactIndicadores_Staging,
+				  #"Filas filtradas" = Table.SelectRows(Origen, each ([Caja] = "Total CM" or [Caja] = "Total CMAC")),
+				  #"Columnas con nombre cambiado" = Table.RenameColumns(#"Filas filtradas", {{"Caja", "Segmento"}}),
+				  #"Columnas quitadas" = Table.RemoveColumns(#"Columnas con nombre cambiado", {"Archivo", "Grupo"})
+				in
+				  #"Columnas quitadas"
+
+	annotation PBI_ResultType = Table
+

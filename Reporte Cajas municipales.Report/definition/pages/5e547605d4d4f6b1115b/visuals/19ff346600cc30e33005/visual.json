@@ -1,0 +1,56 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
+  "name": "19ff346600cc30e33005",
+  "position": {
+    "x": 16.682220434432825,
+    "y": 19,
+    "z": 3000,
+    "height": 140,
+    "width": 1879.530168946098,
+    "tabOrder": 3000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Calidad de cartera - Piura y Sullana",
+                    "textStyle": {
+                      "fontWeight": "bold",
+                      "fontSize": "24pt"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "center"
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "En mayo 2026 la morosidad de Piura cae de 9,14 a 6,59, pero la morosidad ajustada (que suma los castigos del último año) casi no cambia: consistente con castigos de cartera, no con una mejora real. La ajustada de Piura incluye la cartera de Sullana en liquidación, así que no es comparable 1 a 1 con otras cajas. Fuente: SBS, reporte C-1301.",
+                    "textStyle": {
+                      "fontSize": "16pt"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "center"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

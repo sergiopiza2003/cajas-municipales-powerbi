@@ -1,0 +1,20 @@
+relationship b8e122b4-746a-d524-dfe9-490256f8b378
+	fromColumn: FactSistema.Fecha
+	toColumn: DimFecha.Fecha
+
+relationship 156b9eaa-f918-e348-caa5-c2d65a5158a9
+	fromColumn: FactIndicadores.Caja
+	toColumn: DimCaja.Caja
+
+relationship da514a2f-02f5-0df4-0a09-21a996e48ee6
+	fromColumn: FactIndicadores.Fecha
+	toColumn: DimFecha.Fecha
+
+relationship 2c1a33dc-0075-10bf-d1ec-604781ca1726
+	fromColumn: FactIndicadores.Indicador
+	toColumn: DimIndicador.Indicador
+
+relationship de54db9d-20ab-7255-ae24-8e6fe4967b75
+	fromColumn: FactSistema.Indicador
+	toColumn: DimIndicador.Indicador
+

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json",
+  "name": "a7927ec9e4587f3eafed",
+  "displayName": "Panorama",
+  "displayOption": "FitToPage",
+  "height": 1080,
+  "width": 1920,
+  "visualInteractions": [
+    {
+      "source": "af79b415bac19321577b",
+      "target": "3488c10f80101a5633d4",
+      "type": "NoFilter"
+    }
+  ]
+}

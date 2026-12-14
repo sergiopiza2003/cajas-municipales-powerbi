@@ -1,0 +1,197 @@
+table _Medidas
+	lineageTag: e63f4cb5-7e66-4f97-bfaf-5ec87b4aaa08
+
+	measure 'Valor Indicador' =
+			
+			VAR Filas = COUNTROWS ( FactIndicadores )
+			RETURN
+			    IF ( Filas = 1, MAX ( FactIndicadores[Valor] ) )
+		lineageTag: 591f1328-3a6b-4027-a9a1-b2da560a5a7d
+
+		formatStringDefinition =
+				SWITCH (
+				    SELECTEDVALUE ( DimIndicador[Unidad] ),
+				    "%", "0.00 \%",
+				    "veces", "0.00 \v\e\c\e\s",
+				    "miles S/", "\S\/ #,0,.00 \m\i\l\l\.",
+				    "0.00"
+				)
+
+	measure 'Promedio Sistema' =
+			
+			CALCULATE (
+			    IF ( COUNTROWS ( FactSistema ) = 1, MAX ( FactSistema[Valor] ) ),
+			    FactSistema[Segmento] = "Total CM"
+			)
+		lineageTag: 9c6f5326-b77d-47d3-a622-d0cfff9a2d7d
+
+		formatStringDefinition =
+				SWITCH (
+				    SELECTEDVALUE ( DimIndicador[Unidad] ),
+				    "%", "0.00 \%",
+				    "veces", "0.00 \v\e\c\e\s",
+				    "miles S/", "\S\/ #,0,.00 \m\i\l\l\.",
+				    "0.00"
+				)
+
+	measure 'Brecha vs Sistema' =
+			
+			VAR Caja = [Valor Indicador]
+			VAR Sistema = [Promedio Sistema]
+			RETURN
+			    IF ( NOT ISBLANK ( Caja ) && NOT ISBLANK ( Sistema ), Caja - Sistema )
+		formatString: 0.00
+		lineageTag: d716ca40-d850-4239-8dce-2cad033362ad
+
+	measure 'Brecha Favorable' =
+			
+			VAR Sentido = SELECTEDVALUE ( DimIndicador[Sentido] )
+			VAR Brecha = [Brecha vs Sistema]
+			RETURN
+			    IF ( Sentido <> 0 && NOT ISBLANK ( Brecha ), Brecha * Sentido )
+		formatString: 0.00
+		lineageTag: c9b64a79-af2d-416f-9ef5-63d8b383b945
+
+	measure 'Variación Mensual' =
+			
+			VAR MesActual = SELECTEDVALUE ( DimFecha[AñoMesNum] )
+			VAR FinMesAnterior = EOMONTH ( MAX ( DimFecha[Fecha] ), -1 )
+			VAR Actual = [Valor Indicador]
+			VAR Anterior =
+			    CALCULATE (
+			        [Valor Indicador],
+			        REMOVEFILTERS ( DimFecha ),
+			        DimFecha[Fecha] = FinMesAnterior
+			    )
+			RETURN
+			    IF (
+			        NOT ISBLANK ( MesActual ) && NOT ISBLANK ( Actual ) && NOT ISBLANK ( Anterior ),
+			        Actual - Anterior
+			    )
+		formatString: 0.00
+		lineageTag: 9d6323a5-0c35-40ec-a4a7-3b41af4458a7
+
+	measure 'Variación Interanual' =
+			
+			VAR MesActual = SELECTEDVALUE ( DimFecha[AñoMesNum] )
+			VAR FinMesAnioAnterior = EOMONTH ( MAX ( DimFecha[Fecha] ), -12 )
+			VAR Actual = [Valor Indicador]
+			VAR Anterior =
+			    CALCULATE (
+			        [Valor Indicador],
+			        REMOVEFILTERS ( DimFecha ),
+			        DimFecha[Fecha] = FinMesAnioAnterior
+			    )
+			RETURN
+			    IF (
+			        NOT ISBLANK ( MesActual ) && NOT ISBLANK ( Actual ) && NOT ISBLANK ( Anterior ),
+			        Actual - Anterior
+			    )
+		formatString: 0.00
+		lineageTag: 29a9b6d3-6e8d-45e0-a215-63563aa8eb84
+
+	measure Ranking =
+			
+			VAR Sentido = SELECTEDVALUE ( DimIndicador[Sentido] )
+			VAR Actual = [Valor Indicador]
+			RETURN
+			    IF (
+			        NOT ISBLANK ( Actual ) && Sentido <> 0,
+			        RANKX (
+			            FILTER ( ALL ( DimCaja ), NOT ISBLANK ( [Valor Indicador] ) ),
+			            [Valor Indicador] * Sentido,
+			            Actual * Sentido,
+			            DESC
+			        )
+			    )
+		formatString: 0
+		lineageTag: c232f622-077e-4a02-867b-00df621b1071
+
+	measure 'Variación Interanual Sistema' =
+			
+			VAR MesActual = SELECTEDVALUE ( DimFecha[AñoMesNum] )
+			VAR FinMesAnioAnterior = EOMONTH ( MAX ( DimFecha[Fecha] ), -12 )
+			VAR Actual = [Promedio Sistema]
+			VAR Anterior =
+			    CALCULATE (
+			        [Promedio Sistema],
+			        REMOVEFILTERS ( DimFecha ),
+			        DimFecha[Fecha] = FinMesAnioAnterior
+			    )
+			RETURN
+			    IF (
+			        NOT ISBLANK ( MesActual ) && NOT ISBLANK ( Actual ) && NOT ISBLANK ( Anterior ),
+			        Actual - Anterior
+			    )
+		lineageTag: a43e5c1a-128e-4271-a89c-852962ad5ef4
+
+		formatStringDefinition =
+				SWITCH (
+				    SELECTEDVALUE ( DimIndicador[Unidad] ),
+				    "%", "+0.00 \p\p;-0.00 \p\p;0.00 \p\p",
+				    "veces", "+0.00 \v\e\c\e\s;-0.00 \v\e\c\e\s;0.00 \v\e\c\e\s",
+				    "miles S/", "+\S\/ #,0,.00 \m\i\l\l\.;-\S\/ #,0,.00 \m\i\l\l\.;\S\/ 0.00 \m\i\l\l\.",
+				    "0.00"
+				)
+
+	measure 'Título Barras' =
+			
+			SELECTEDVALUE ( DimIndicador[NombreCorto], "Elige un indicador" )
+			    & " por caja vs. sistema – "
+			    & SELECTEDVALUE ( DimFecha[AñoMes], "elige un mes" )
+		lineageTag: c7505a81-bf69-407e-a88c-8ca8286b249c
+
+	measure 'Título Línea' =
+			
+			"Evolución del sistema (Total CM) – "
+			    & SELECTEDVALUE ( DimIndicador[NombreCorto], "elige un indicador" )
+		lineageTag: a5617640-9efb-4505-a1f7-c5c9275b742d
+
+	measure 'Valor Scorecard' =
+			
+			IF (
+			    ISINSCOPE ( DimCaja[NombreCorto] ),
+			    [Valor Indicador],
+			    [Promedio Sistema]
+			)
+		lineageTag: 28c0e310-f355-44ff-a619-88d38e595ff1
+
+		formatStringDefinition =
+				SWITCH (
+				    SELECTEDVALUE ( DimIndicador[Unidad] ),
+				    "%", "0.00 \%",
+				    "veces", "0.00 \v\e\c\e\s",
+				    "miles S/", "\S\/ #,0,.00 \m\i\l\l\.",
+				    "0.00"
+				)
+
+	measure 'Título Comparativo' =
+			
+			"Evolución de "
+			    & SELECTEDVALUE ( DimIndicador[NombreCorto], "un indicador" )
+			    & ": Piura vs. Arequipa vs. Cusco"
+		lineageTag: e63e146c-6396-4b74-b6d2-5b5c04c2c7e8
+
+	measure 'Subtítulo Barras' =
+			
+			VAR Sentido = SELECTEDVALUE ( DimIndicador[Sentido] )
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        ISBLANK ( Sentido ), "Elige un solo indicador",
+			        Sentido = 0, "Indicador neutral: más alto no es mejor ni peor · Línea azul: sistema (Total CM)",
+			        "Verde: mejor que el sistema · Rojo: peor que el sistema · Línea azul: sistema (Total CM)"
+			    )
+		lineageTag: 4a1c5be1-53bf-40ee-a0b0-c98c1ebe7523
+
+	partition _Medidas = m
+		mode: import
+		source =
+				let
+				  Origen = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i44FAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Columna 1" = _t]),
+				    #"Columnas quitadas" = Table.RemoveColumns(Origen,{"Columna 1"})
+				in
+				  #"Columnas quitadas"
+
+	annotation PBI_ResultType = Table
+

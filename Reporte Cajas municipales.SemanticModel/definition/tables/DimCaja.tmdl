@@ -1,0 +1,82 @@
+table DimCaja
+	lineageTag: 293efc74-af55-457c-91ca-273a10141fee
+
+	column Caja
+		dataType: string
+		lineageTag: 98263e79-eee7-47e2-94bb-64a4fe0e7b88
+		summarizeBy: none
+		sourceColumn: Caja
+		sortByColumn: Orden
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column NombreCorto
+		dataType: string
+		lineageTag: ea2c623b-78b0-4827-a009-91e40f248b0a
+		summarizeBy: none
+		sourceColumn: NombreCorto
+		sortByColumn: Orden
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column Tipo
+		dataType: string
+		lineageTag: 2a9b4b9c-6cec-474a-a5b5-bd1742cf661c
+		summarizeBy: none
+		sourceColumn: Tipo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Sede
+		dataType: string
+		lineageTag: 92bb094e-5ab8-4bbc-9f97-cb6f38f992d4
+		summarizeBy: none
+		sourceColumn: Sede
+
+		annotation SummarizationSetBy = Automatic
+
+	column Region
+		dataType: string
+		lineageTag: 95106489-d7e7-4672-8134-b040f3ce3703
+		summarizeBy: none
+		sourceColumn: Region
+
+		annotation SummarizationSetBy = Automatic
+
+	column Estado
+		dataType: string
+		lineageTag: 26aecf7d-0ea8-447c-b85c-609c31eac57f
+		summarizeBy: none
+		sourceColumn: Estado
+
+		annotation SummarizationSetBy = Automatic
+
+	column Orden
+		dataType: int64
+		formatString: 0
+		lineageTag: e071448a-ce63-4210-bd42-b06a95563fa2
+		summarizeBy: none
+		sourceColumn: Orden
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimCaja = m
+		mode: import
+		source =
+				let
+				  Origen = FactIndicadores_Staging,
+				  #"Se han quitado otras columnas." = Table.SelectColumns(Origen, {"Caja"}),
+				  #"Duplicados quitados" = Table.Distinct(#"Se han quitado otras columnas.", {"Caja"}),
+				  #"Consultas combinadas" = Table.NestedJoin(#"Duplicados quitados", {"Caja"}, AtributosCaja, {"Caja"}, "AtributosCaja", JoinKind.LeftOuter),
+				  #"AtributosCaja expandido" = Table.ExpandTableColumn(#"Consultas combinadas", "AtributosCaja", {"NombreCorto", "Tipo", "EsTotal", "Sede", "Region", "Estado", "Orden"}, {"NombreCorto", "Tipo", "EsTotal", "Sede", "Region", "Estado", "Orden"}),
+				  #"Filas filtradas" = Table.SelectRows(#"AtributosCaja expandido", each ([EsTotal] = false)),
+				  #"Columnas quitadas" = Table.RemoveColumns(#"Filas filtradas", {"EsTotal"})
+				in
+				  #"Columnas quitadas"
+
+	annotation PBI_ResultType = Table
+

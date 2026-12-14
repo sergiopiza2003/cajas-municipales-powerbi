@@ -1,0 +1,103 @@
+table DimIndicador
+	lineageTag: c69fac0d-b44b-4a45-aba3-3bb582f338c9
+
+	column Indicador
+		dataType: string
+		lineageTag: 272b6f3f-4bc0-43ac-b5bf-34bdd7f5a8a9
+		summarizeBy: none
+		sourceColumn: Indicador
+		sortByColumn: Orden
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column NombreCorto
+		dataType: string
+		lineageTag: e3f6bf3d-531d-476f-9436-89914cc7a3cd
+		summarizeBy: none
+		sourceColumn: NombreCorto
+		sortByColumn: Orden
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column Grupo
+		dataType: string
+		lineageTag: 64f842de-4ee6-4e69-9a64-709dbee8944f
+		summarizeBy: none
+		sourceColumn: Grupo
+		sortByColumn: OrdenGrupo
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column OrdenGrupo
+		dataType: int64
+		formatString: 0
+		lineageTag: 5a7dd29b-46d9-46d6-b33d-8c046555e01b
+		summarizeBy: none
+		sourceColumn: OrdenGrupo
+
+		annotation SummarizationSetBy = User
+
+	column Orden
+		dataType: int64
+		formatString: 0
+		lineageTag: 8578c8a5-8848-4fc2-a671-abcb64338534
+		summarizeBy: none
+		sourceColumn: Orden
+
+		annotation SummarizationSetBy = User
+
+	column Unidad
+		dataType: string
+		lineageTag: 2656c670-2132-47dd-9b13-3b19fedb2508
+		summarizeBy: none
+		sourceColumn: Unidad
+
+		annotation SummarizationSetBy = Automatic
+
+	column MasAltoEsMejor
+		dataType: string
+		lineageTag: dc64c76f-0cd8-4478-a4b6-17f3e5e3d163
+		summarizeBy: none
+		sourceColumn: MasAltoEsMejor
+
+		annotation SummarizationSetBy = Automatic
+
+	column Sentido
+		dataType: int64
+		formatString: 0
+		lineageTag: b71c6fd0-0aba-4cb5-be13-ccf7abd9acee
+		summarizeBy: none
+		sourceColumn: Sentido
+
+		annotation SummarizationSetBy = User
+
+	column Nota
+		dataType: string
+		lineageTag: 49ff0f2c-bbe2-4631-9cbb-37afa06e5fd8
+		summarizeBy: none
+		sourceColumn: Nota
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimIndicador = m
+		mode: import
+		source =
+				let
+				  Origen = FactIndicadores_Staging,
+				  #"Se han quitado otras columnas." = Table.SelectColumns(Origen, {"Grupo", "Indicador"}),
+				  #"Duplicados quitados" = Table.Distinct(#"Se han quitado otras columnas.", {"Grupo", "Indicador"}),
+				  #"Consultas combinadas" = Table.NestedJoin(#"Duplicados quitados", {"Indicador"}, AtributosIndicador, {"Indicador"}, "AtributosIndicador", JoinKind.LeftOuter),
+				  #"AtributosIndicador expandido" = Table.ExpandTableColumn(#"Consultas combinadas", "AtributosIndicador", {"NombreCorto", "GrupoNombre", "OrdenGrupo", "Orden", "Unidad", "MasAltoEsMejor", "Sentido", "Nota"}, {"NombreCorto", "GrupoNombre", "OrdenGrupo", "Orden", "Unidad", "MasAltoEsMejor", "Sentido", "Nota"}),
+				  #"Columnas quitadas" = Table.RemoveColumns(#"AtributosIndicador expandido", {"Grupo"}),
+				  #"Columnas con nombre cambiado" = Table.RenameColumns(#"Columnas quitadas", {{"GrupoNombre", "Grupo"}})
+				in
+				  #"Columnas con nombre cambiado"
+
+	annotation PBI_ResultType = Table
+
